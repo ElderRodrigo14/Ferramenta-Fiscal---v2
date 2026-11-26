@@ -1958,6 +1958,56 @@ body { min-height: 100vh; }
         xmlInput.value = '';
     }
 
+    // --- TRAVA DO ICMS-ST (Importar XML) ---------------------------------------------------------
+    // Não mexe em nenhuma fórmula: o cálculo roda igual e o resultado fica guardado em nota.calcOriginal.
+    // Se a nota se enquadra em algum motivo abaixo, o ST exibido/impresso/exportado fica zerado e a nota
+    // mostra o aviso. "Calcular mesmo assim" devolve o valor calculado.
+    const CHAVE_EMIT_SEM_ST = 'stSemRecolhimentoEmitentes';
+    function lerEmitentesSemST() { try { const v = JSON.parse(localStorage.getItem(CHAVE_EMIT_SEM_ST) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+    function gravarEmitentesSemST(l) { try { localStorage.setItem(CHAVE_EMIT_SEM_ST, JSON.stringify(l)); } catch (e) {} }
+    const MOTIVO_EMITENTE = 'Emitente marcado por você como "sem recolhimento de ST"';
+
+    function detectarBloqueioST(xmlDoc, itens, cnpjEmit) {
+        const motivos = [];
+        const txt = (el, tag) => (el && el.getElementsByTagName(tag)[0]?.textContent || '').trim();
+        const emit = xmlDoc.getElementsByTagName('emit')[0], dest = xmlDoc.getElementsByTagName('dest')[0];
+        const ufEmit = txt(emit, 'UF'), ufDest = txt(dest, 'UF');
+        const idDest = txt(xmlDoc.getElementsByTagName('ide')[0], 'idDest');
+        const cfops = Array.from(xmlDoc.getElementsByTagName('CFOP')).map(c => (c.textContent || '').trim()).filter(Boolean);
+        if (idDest === '1' || (ufEmit && ufDest && ufEmit === ufDest) || (cfops.length && cfops.every(c => c[0] === '5'))) {
+            motivos.push('Operação interna (' + (ufEmit && ufDest ? ufEmit + ' → ' + ufDest : 'mesma UF') + (cfops.length ? ', CFOP ' + Array.from(new Set(cfops)).join('/') : '') + ') — não há recolhimento de ICMS-ST');
+        }
+        const ehDC = (ncm) => { const t = dbNcm[ncm] && dbNcm[ncm].tipo; return !!t && /^\s*d\s*\/\s*c|d[eé]bito/i.test(t); };
+        if (itens.length && itens.every(it => ehDC(it.ncm))) {
+            motivos.push('Todos os NCMs da nota são Débito/Crédito (sem ST) na base de MT');
+        }
+        if (cnpjEmit && lerEmitentesSemST().includes(cnpjEmit)) motivos.push(MOTIVO_EMITENTE);
+        return motivos;
+    }
+    function estaBloqueada(nota) { return !!(nota.calcOriginal && nota.motivosBloqueio && nota.motivosBloqueio.length && !nota.forcado); }
+    function aplicarEstadoBloqueio(nota) {
+        const o = nota.calcOriginal; if (!o) return;
+        const b = estaBloqueada(nota);
+        nota.bcStTotalCalculado = b ? 0 : o.bc; nota.vStTotalCalculado = b ? 0 : o.st;
+        nota.itens.forEach((it, i) => { const oi = o.itens[i]; if (!oi) return; it.baseST = b ? 0 : oi.baseST; it.stFinal = b ? 0 : oi.stFinal; it.creditoICMS = b ? 0 : oi.creditoICMS; });
+    }
+    function calcularMesmoAssim(id) { const n = notasFiscais.find(x => x.id === id); if (!n) return; n.forcado = true; aplicarEstadoBloqueio(n); renderizarNotas(); }
+    function bloquearNovamente(id) { const n = notasFiscais.find(x => x.id === id); if (!n) return; n.forcado = false; aplicarEstadoBloqueio(n); renderizarNotas(); }
+    function alternarEmitenteSemST(id) {
+        const n = notasFiscais.find(x => x.id === id); if (!n || !n.cnpj) return;
+        let l = lerEmitentesSemST();
+        const marcar = !l.includes(n.cnpj);
+        l = marcar ? l.concat(n.cnpj) : l.filter(c => c !== n.cnpj);
+        gravarEmitentesSemST(l);
+        notasFiscais.forEach(x => {
+            if (x.cnpj !== n.cnpj || !x.calcOriginal) return;
+            x.motivosBloqueio = (x.motivosBloqueio || []).filter(m => m !== MOTIVO_EMITENTE);
+            if (marcar) { x.motivosBloqueio.push(MOTIVO_EMITENTE); x.forcado = false; }
+            aplicarEstadoBloqueio(x);
+        });
+        renderizarNotas();
+    }
+
     function analisarXML(xmlStr, fileName) {
         const parser = new DOMParser(); const xmlDoc = parser.parseFromString(xmlStr, "text/xml");
         const nNF = xmlDoc.getElementsByTagName("nNF")[0]?.textContent || "S/N";
@@ -2017,7 +2067,11 @@ body { min-height: 100vh; }
             itensCalc.push({ item: i+1, xProd, ncm, cest, qCom, vUnCom, vProd, vBC_icms, creditoICMS, vIpi, pIPI, aliqIcms: aliqIcms * 100, mva: info.mva * 100, baseST, stFinal });
         }
 
-        notasFiscais.push({ id: Date.now() + Math.floor(Math.random()*1000), nNF, xNome, cnpj, destNome, destCnpj, chNFe, dataEmissaoFormatada, vBC_tot, vICMS_tot, vIPI_tot, vSTNota, bcStTotalCalculado, vStTotalCalculado, itens: itensCalc });
+        const novaNota = { id: Date.now() + Math.floor(Math.random()*1000), nNF, xNome, cnpj, destNome, destCnpj, chNFe, dataEmissaoFormatada, vBC_tot, vICMS_tot, vIPI_tot, vSTNota, bcStTotalCalculado, vStTotalCalculado, itens: itensCalc };
+        novaNota.calcOriginal = { bc: bcStTotalCalculado, st: vStTotalCalculado, itens: itensCalc.map(it => ({ baseST: it.baseST, stFinal: it.stFinal, creditoICMS: it.creditoICMS })) };
+        novaNota.motivosBloqueio = detectarBloqueioST(xmlDoc, itensCalc, cnpj);
+        aplicarEstadoBloqueio(novaNota);
+        notasFiscais.push(novaNota);
         renderizarNotas();
     }
 
@@ -2034,7 +2088,20 @@ body { min-height: 100vh; }
                 </tr>`).join('');
 
             let diff = nota.vStTotalCalculado - nota.vSTNota; let auditoriaHtml = '';
-            if (nota.vSTNota > 0) {
+            const bloqueada = estaBloqueada(nota);
+            const emitSemST = lerEmitentesSemST().includes(nota.cnpj);
+            let travaHtml = '';
+            if (bloqueada) {
+                const curto = m => m.startsWith('Operação interna') ? 'Operação interna — sem ST' : m.startsWith('Todos os NCMs') ? 'NCMs sem ST (D/C)' : 'Emitente sem ST';
+                travaHtml = `<div style="margin:8px 0 2px; font-size:12px; color:var(--text-sub);">
+                    <span title="${nota.motivosBloqueio.join(' | ')}" style="padding:2px 9px; border:1px solid var(--warning); border-radius:999px; color:var(--warning);">🔒 ${nota.motivosBloqueio.map(curto).join(' · ')}</span>
+                    <a href="#" style="margin-left:8px; color:var(--text-sub);" onclick="calcularMesmoAssim(${nota.id}); return false;">calcular mesmo assim</a></div>`;
+            } else if (nota.forcado && nota.motivosBloqueio && nota.motivosBloqueio.length) {
+                travaHtml = `<div style="margin:8px 0 2px; font-size:12px; color:var(--text-sub);">
+                    ⚠️ ST calculado manualmente <span title="${nota.motivosBloqueio.join(' | ')}">(nota com bloqueio)</span>
+                    <a href="#" style="margin-left:8px; color:var(--text-sub);" onclick="bloquearNovamente(${nota.id}); return false;">bloquear novamente</a></div>`;
+            }
+            if (nota.vSTNota > 0 && !bloqueada) {
                 if (diff > 0.01) auditoriaHtml = `<div class="badge-recolher" style="margin-top: 15px;">${svgScale} IMPOSTO A RECOLHER (R$ ${diff.toLocaleString('pt-BR',{minimumFractionDigits:2})})</div>`;
                 else if (diff < -0.01) auditoriaHtml = `<div class="badge-credito" style="margin-top: 15px;">${svgScale} IMPOSTO RECOLHIDO A MAIS (CRÉDITO: R$ ${Math.abs(diff).toLocaleString('pt-BR',{minimumFractionDigits:2})})</div>`;
             }
@@ -2044,10 +2111,12 @@ body { min-height: 100vh; }
                 <div class="header-nota">
                     <div><h3 style="margin:0; font-weight: 500; font-size: 18px;">Nota: ${nota.nNF}</h3><p style="margin:4px 0 0 0; font-size:12px; color:var(--text-sub);">${nota.xNome} | CNPJ: ${nota.cnpj} | Chave: ${nota.chNFe}</p></div>
                     <div style="display:flex; gap: 8px;">
+                        <button class="btn-secondary" style="padding: 4px 10px; font-size: 12px;" onclick="alternarEmitenteSemST(${nota.id})" title="${emitSemST ? 'Voltar a calcular ST das notas deste emitente' : 'Bloquear o cálculo de ST em todas as notas deste emitente (fica salvo)'}">${emitSemST ? '🔓 Liberar emitente' : '🚫 Emitente sem ST'}</button>
                         <button class="btn-secondary" style="padding: 4px 10px; font-size: 12px; background: var(--sankhya-green); color: white; border: none;" onclick="imprimirNota(${nota.id})" title="Imprimir Nota (Ctrl+P)">🖨️ Imprimir</button>
                         <button class="accordion-btn" id="acc-btn-${nota.id}" onclick="toggleAccordion(${nota.id})" title="Ver Itens">${svgChevron}</button>
                     </div>
                 </div>
+                ${travaHtml}
                 <div class="table-responsive">
                     <table style="margin-bottom: 5px;">
                         <thead><tr><th>BC ICMS NFe</th><th>Valor ICMS NFe</th><th>Valor IPI NFe</th><th>ST Destacado NFe</th><th>BC ST Calc.</th><th>Valor ST Calc.</th></tr></thead>
@@ -2101,7 +2170,9 @@ body { min-height: 100vh; }
 
         let diff = nota.vStTotalCalculado - nota.vSTNota;
         let creditoBanner = '';
-        if (nota.vSTNota > 0) {
+        if (estaBloqueada(nota)) {
+            creditoBanner = `<div style="margin-top: 8px; font-size: 10px; text-align: center;">${nota.motivosBloqueio.map(m => m.startsWith('Operação interna') ? 'Operação interna — ICMS-ST não recolhido' : m).join(' | ')}</div>`;
+        } else if (nota.vSTNota > 0) {
             if (diff < -0.01) creditoBanner = `<div style="margin-top: 10px; border: 1px solid #000; padding: 8px; background-color: #f2f2f2; font-weight: bold; font-size: 11px; text-align: center;"><span style="color: #d93025;">ATENÇÃO:</span> IMPOSTO RECOLHIDO A MAIOR (CRÉDITO): R$ ${Math.abs(diff).toLocaleString('pt-BR',{minimumFractionDigits:2})}</div>`;
             else if (diff > 0.01) creditoBanner = `<div style="margin-top: 10px; border: 1px solid #000; padding: 8px; background-color: #f2f2f2; font-weight: bold; font-size: 11px; text-align: center;"><span style="color: #d93025;">ATENÇÃO:</span> IMPOSTO RECOLHIDO A MENOR (A RECOLHER): R$ ${diff.toLocaleString('pt-BR',{minimumFractionDigits:2})}</div>`;
         }
@@ -6077,7 +6148,7 @@ function calcVencISO(data){ return ''; }
   };
 
   // ---------------------------------------------------------------- backup e restauração
-  const CHAVES_DADOS = ['customDbNcm', 'histGuiasST', 'histGuiasGeral', 'gnreEmitentesV1', CFG_KEY, HIST_KEY, PREFS_KEY];
+  const CHAVES_DADOS = ['customDbNcm', 'histGuiasST', 'histGuiasGeral', 'gnreEmitentesV1', 'stSemRecolhimentoEmitentes', CFG_KEY, HIST_KEY, PREFS_KEY];
   const Backup = {
     contagens(get) {
       const j = (k, p) => { try { const v = get(k); return v ? JSON.parse(v) : p; } catch (e) { return p; } };
@@ -6111,10 +6182,10 @@ function calcVencISO(data){ return ''; }
   // ---------------------------------------------------------------- exportações dos módulos existentes (só leitura dos dados)
   window.exportarNotasXmlExcel = function () {
     if (!notasFiscais.length) { alert('Importe ao menos um XML antes de exportar.'); return; }
-    const notas = notasFiscais.map(n => [n.nNF, n.xNome, n.cnpj, n.chNFe, n.dataEmissaoFormatada, n.vBC_tot, n.vICMS_tot, n.vIPI_tot, n.vSTNota, n.bcStTotalCalculado, n.vStTotalCalculado, Math.round((n.vStTotalCalculado - n.vSTNota) * 100) / 100]);
+    const notas = notasFiscais.map(n => [n.nNF, n.xNome, n.cnpj, n.chNFe, n.dataEmissaoFormatada, n.vBC_tot, n.vICMS_tot, n.vIPI_tot, n.vSTNota, n.bcStTotalCalculado, n.vStTotalCalculado, estaBloqueada(n) ? 0 : Math.round((n.vStTotalCalculado - n.vSTNota) * 100) / 100, estaBloqueada(n) ? 'BLOQUEADA: ' + n.motivosBloqueio.join(' | ') : 'Calculada']);
     const itens = []; notasFiscais.forEach(n => n.itens.forEach(it => itens.push([n.nNF, it.item, it.xProd, it.ncm, it.cest, it.qCom, it.vUnCom, it.vProd, it.vBC_icms, it.aliqIcms / 100, it.creditoICMS, it.vIpi, it.mva / 100, it.baseST, it.stFinal])));
     exportarExcel(`ICMS_ST_Notas_${isoHoje()}.xlsx`, [
-      { nome: 'Notas', moeda: [5, 6, 7, 8, 9, 10, 11], cabecalho: ['Nota', 'Fornecedor', 'CNPJ', 'Chave', 'Emissão', 'BC ICMS NF-e', 'ICMS NF-e', 'IPI NF-e', 'ST destacado NF-e', 'BC ST calculada', 'ST calculado', 'Diferença (calc. − destacado)'], linhas: notas },
+      { nome: 'Notas', moeda: [5, 6, 7, 8, 9, 10, 11], cabecalho: ['Nota', 'Fornecedor', 'CNPJ', 'Chave', 'Emissão', 'BC ICMS NF-e', 'ICMS NF-e', 'IPI NF-e', 'ST destacado NF-e', 'BC ST calculada', 'ST calculado', 'Diferença (calc. − destacado)', 'Situação do ST'], linhas: notas },
       { nome: 'Itens', moeda: [6, 7, 8, 10, 11, 13, 14], cabecalho: ['Nota', 'Item', 'Produto', 'NCM', 'CEST', 'Qtd', 'V. unitário', 'V. produtos', 'BC ICMS NF', '% ICMS', 'Crédito NF', 'V. IPI', '% MVA aplicada', 'BC ICMS-ST', 'V. ICMS-ST'], linhas: itens }]);
   };
   window.exportarDifalMensalExcel = function () {
