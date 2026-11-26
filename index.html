@@ -2259,8 +2259,8 @@ body { min-height: 100vh; }
                         <span>Nota fiscal:</span><span>${nota.nNF} &nbsp;&nbsp; Data Emissão: ${nota.dataEmissaoFormatada || dataImpressao}</span><span></span>
                     </div>
                     <div style="display:flex; margin-bottom: 8px;">
-                        <div class="calc-col" style="width: 180px;"><div>Calculado por: PAULO</div><div>Calculado em: ${dataImpressao} ${horaImpressao}</div></div>
-                        <div class="calc-info"><div class="calc-col"><div>Impresso por: PAULO</div><div>Impresso em: ${dataImpressao} ${horaImpressao}</div></div></div>
+                        <div class="calc-col" style="width: auto;"><div>Chave de acesso: ${nota.chNFe || 'não informada no XML'}</div><div>Calculado em: ${dataImpressao} ${horaImpressao}</div></div>
+                        <div class="calc-info" style="margin-left: 30px;"><div class="calc-col"><div>Impresso por: PAULO</div><div>Impresso em: ${dataImpressao} ${horaImpressao}</div></div></div>
                     </div>
                     <table>
                         <thead><tr><th>Nota</th><th>NCM</th><th>Produto</th><th>V. Un.</th><th>V. Total</th><th>IPI</th><th>MVA</th><th>Al. Cr.</th><th>Al. ICMS</th><th>V. Déb.</th><th>V. Créd.</th><th>Base ST</th><th>ICMS ST</th><th>FECEP</th></tr></thead>
