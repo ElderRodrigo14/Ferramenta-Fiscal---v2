@@ -2008,6 +2008,46 @@ body { min-height: 100vh; }
         renderizarNotas();
     }
 
+    // --- AJUSTE MANUAL DA ALÍQUOTA DE CRÉDITO (ex.: NF-e de Simples Nacional) -------------------------
+    // Usa exatamente as mesmas fórmulas da importação (crédito = BC ICMS × alíquota × fator; ST = base × 17% − crédito);
+    // só troca a alíquota. "Restaurar" volta ao valor lido do XML.
+    function escHtmlAliq(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    function extrairDicaAliquota(xmlDoc) {
+        const t = (xmlDoc.getElementsByTagName('infCpl')[0]?.textContent || '').replace(/\s+/g, ' ');
+        const m = /al[ií]q(?:uota|\.)?\s*(?:de|:|=)?\s*(\d{1,2}(?:[.,]\d{1,4})?)\s*%/i.exec(t);
+        if (!m) return null;
+        const pct = parseFloat(m[1].replace(',', '.'));
+        if (!(pct > 0 && pct <= 100)) return null;
+        const ini = Math.max(0, m.index - 70), fim = Math.min(t.length, m.index + m[0].length + 20);
+        return { pct, trecho: (ini > 0 ? '…' : '') + t.slice(ini, fim).trim() + (fim < t.length ? '…' : '') };
+    }
+    function definirAliquotaItem(n, it, pct) {
+        const idx = n.itens.indexOf(it), oi = n.calcOriginal && n.calcOriginal.itens[idx];
+        if (!oi) return;
+        pct = Number(pct.toFixed(4));
+        if (it.aliqXml === undefined) it.aliqXml = Number(Number(it.aliqIcms).toFixed(4));
+        it.aliqIcms = pct; it.aliqManual = Math.abs(pct - it.aliqXml) > 1e-9;
+        if (oi.baseST > 0) {
+            const fator = it.fator !== undefined ? it.fator : ((dbNcm[it.ncm] && dbNcm[it.ncm].red) ? dbNcm[it.ncm].red : 1);
+            oi.creditoICMS = Number((it.vBC_icms * (pct / 100) * fator).toFixed(2));
+            oi.stFinal = Number(((oi.baseST * 0.17) - oi.creditoICMS).toFixed(2));
+        }
+    }
+    function recalcularTotaisOriginais(n) { n.calcOriginal.st = n.calcOriginal.itens.reduce((a, oi) => a + oi.stFinal, 0); }
+    function ajustarAliquotaCredito(notaId, itemNum, valor) {
+        const n = notasFiscais.find(x => x.id === notaId); if (!n || !n.calcOriginal) return;
+        const pct = parseFloat(String(valor).replace(',', '.'));
+        if (!isFinite(pct) || pct < 0 || pct > 100) { renderizarNotas(); return; }
+        (itemNum === 'todos' ? n.itens : n.itens.filter(i => String(i.item) === String(itemNum))).forEach(it => definirAliquotaItem(n, it, pct));
+        recalcularTotaisOriginais(n); aplicarEstadoBloqueio(n); renderizarNotas();
+    }
+    function aplicarAliquotaTodos(notaId) { const el = document.getElementById('aliq-todos-' + notaId); if (el && el.value !== '') ajustarAliquotaCredito(notaId, 'todos', el.value); }
+    function restaurarAliquotaXml(notaId) {
+        const n = notasFiscais.find(x => x.id === notaId); if (!n || !n.calcOriginal) return;
+        n.itens.forEach(it => { if (it.aliqXml !== undefined) definirAliquotaItem(n, it, it.aliqXml); });
+        recalcularTotaisOriginais(n); aplicarEstadoBloqueio(n); renderizarNotas();
+    }
+
     function analisarXML(xmlStr, fileName) {
         const parser = new DOMParser(); const xmlDoc = parser.parseFromString(xmlStr, "text/xml");
         const nNF = xmlDoc.getElementsByTagName("nNF")[0]?.textContent || "S/N";
@@ -2064,28 +2104,37 @@ body { min-height: 100vh; }
                 bcStTotalCalculado += baseST; vStTotalCalculado += stFinal;
             }
 
-            itensCalc.push({ item: i+1, xProd, ncm, cest, qCom, vUnCom, vProd, vBC_icms, creditoICMS, vIpi, pIPI, aliqIcms: aliqIcms * 100, mva: info.mva * 100, baseST, stFinal });
+            itensCalc.push({ item: i+1, xProd, ncm, cest, qCom, vUnCom, vProd, vBC_icms, creditoICMS, vIpi, pIPI, aliqIcms: aliqIcms * 100, aliqXml: Number((aliqIcms * 100).toFixed(4)), fator, mva: info.mva * 100, baseST, stFinal });
         }
 
         const novaNota = { id: Date.now() + Math.floor(Math.random()*1000), nNF, xNome, cnpj, destNome, destCnpj, chNFe, dataEmissaoFormatada, vBC_tot, vICMS_tot, vIPI_tot, vSTNota, bcStTotalCalculado, vStTotalCalculado, itens: itensCalc };
         novaNota.calcOriginal = { bc: bcStTotalCalculado, st: vStTotalCalculado, itens: itensCalc.map(it => ({ baseST: it.baseST, stFinal: it.stFinal, creditoICMS: it.creditoICMS })) };
         novaNota.motivosBloqueio = detectarBloqueioST(xmlDoc, itensCalc, cnpj);
+        novaNota.dicaAliq = extrairDicaAliquota(xmlDoc);
         aplicarEstadoBloqueio(novaNota);
         notasFiscais.push(novaNota);
         renderizarNotas();
     }
 
     function renderizarNotas() {
-        const container = document.getElementById('notas-container'); container.innerHTML = '';
+        const container = document.getElementById('notas-container');
+        const abertas = Array.from(container.querySelectorAll('.itens-nota-container.open')).map(e => e.id);   // mantém os itens abertos após editar
+        container.innerHTML = '';
         notasFiscais.forEach(nota => {
-            const htmlItens = nota.itens.map(it => `
+            const htmlItens = nota.itens.map((it, ix) => {
+                const editavelAliq = !!(nota.calcOriginal && nota.calcOriginal.itens[ix] && nota.calcOriginal.itens[ix].baseST > 0);
+                const celulaAliq = editavelAliq
+                    ? `<input type="number" step="0.01" min="0" max="100" value="${Number(Number(it.aliqIcms).toFixed(4))}" onchange="ajustarAliquotaCredito(${nota.id},${it.item},this.value)" title="Alíquota usada no crédito — edite para ajustar${it.aliqManual ? ' (ajustada; no XML: ' + it.aliqXml + '%)' : ''}" style="width:68px; padding:2px 4px; background:transparent; font:inherit; text-align:right; border-radius:6px; border:1px solid ${it.aliqManual ? 'var(--warning)' : 'var(--border-color, #555)'}; color:${it.aliqManual ? 'var(--warning)' : 'inherit'};">%`
+                    : `${Number(it.aliqIcms).toLocaleString('pt-BR', {maximumFractionDigits:2})}%`;
+                return `
                 <tr data-nota="${nota.id}" data-item="${it.item}"><td>${it.item}</td><td>${it.qCom}</td><td>${it.ncm}</td><td>${it.cest}</td><td>R$ ${it.vProd.toLocaleString('pt-BR',{minimumFractionDigits:2})}</td>
                     <td>R$ ${it.vBC_icms.toLocaleString('pt-BR',{minimumFractionDigits:2})}</td>
                     <td><div class="val-container">R$ ${it.baseST.toLocaleString('pt-BR',{minimumFractionDigits:2})} ${it.baseST > 0 ? `<button class="icon-btn" onclick="copiarParaArea(${it.baseST}, this)" title="Copiar">${svgCopy}</button>` : ''}</div></td>
                     <td><strong style="color:var(--warning);">R$ ${it.creditoICMS.toLocaleString('pt-BR',{minimumFractionDigits:2})}</strong></td>
                     <td><div class="val-container"><span class="${it.stFinal > 0 ? 'st-badge' : 'isento-txt'}">R$ ${it.stFinal.toLocaleString('pt-BR',{minimumFractionDigits:2})}</span> ${it.stFinal > 0 ? `<button class="icon-btn" onclick="copiarParaArea(${it.stFinal}, this)" title="Copiar">${svgCopy}</button>` : ''}</div></td>
-                    <td>${Number(it.aliqIcms).toLocaleString('pt-BR', {maximumFractionDigits:2})}%</td><td>R$ ${it.vIpi.toLocaleString('pt-BR',{minimumFractionDigits:2})}</td><td>${it.mva.toFixed(2)}%</td>
-                </tr>`).join('');
+                    <td>${celulaAliq}</td><td>R$ ${it.vIpi.toLocaleString('pt-BR',{minimumFractionDigits:2})}</td><td>${it.mva.toFixed(2)}%</td>
+                </tr>`;
+            }).join('');
 
             let diff = nota.vStTotalCalculado - nota.vSTNota; let auditoriaHtml = '';
             const bloqueada = estaBloqueada(nota);
@@ -2101,6 +2150,11 @@ body { min-height: 100vh; }
                     ⚠️ ST calculado manualmente <span title="${nota.motivosBloqueio.join(' | ')}">(nota com bloqueio)</span>
                     <a href="#" style="margin-left:8px; color:var(--text-sub);" onclick="bloquearNovamente(${nota.id}); return false;">bloquear novamente</a></div>`;
             }
+            if (nota.dicaAliq && nota.calcOriginal && nota.itens.some(it => Math.abs(it.aliqIcms - nota.dicaAliq.pct) > 1e-6)) {
+                travaHtml += `<div style="margin:8px 0 2px; font-size:12px; color:var(--text-sub);">💡 Informações complementares: <em title="${escHtmlAliq(nota.dicaAliq.trecho)}">"${escHtmlAliq(nota.dicaAliq.trecho)}"</em>
+                    <a href="#" style="margin-left:6px; color:var(--text-sub);" onclick="ajustarAliquotaCredito(${nota.id},'todos',${nota.dicaAliq.pct}); return false;">usar ${String(nota.dicaAliq.pct).replace('.', ',')}% em todos os itens</a></div>`;
+            }
+            const temAjusteAliq = nota.itens.some(it => it.aliqManual);
             if (nota.vSTNota > 0 && !bloqueada) {
                 if (diff > 0.01) auditoriaHtml = `<div class="badge-recolher" style="margin-top: 15px;">${svgScale} IMPOSTO A RECOLHER (R$ ${diff.toLocaleString('pt-BR',{minimumFractionDigits:2})})</div>`;
                 else if (diff < -0.01) auditoriaHtml = `<div class="badge-credito" style="margin-top: 15px;">${svgScale} IMPOSTO RECOLHIDO A MAIS (CRÉDITO: R$ ${Math.abs(diff).toLocaleString('pt-BR',{minimumFractionDigits:2})})</div>`;
@@ -2110,7 +2164,7 @@ body { min-height: 100vh; }
             card.innerHTML = `
                 <div class="header-nota">
                     <div><h3 style="margin:0; font-weight: 500; font-size: 18px;">Nota: ${nota.nNF}</h3><p style="margin:4px 0 0 0; font-size:12px; color:var(--text-sub);">${nota.xNome} | CNPJ: ${nota.cnpj} | Chave: ${nota.chNFe}</p></div>
-                    <div style="display:flex; gap: 8px;">
+                    <div style="display:flex; gap: 8px; flex-shrink:0; white-space:nowrap;">
                         <button class="btn-secondary" style="padding: 4px 10px; font-size: 12px;" onclick="alternarEmitenteSemST(${nota.id})" title="${emitSemST ? 'Voltar a calcular ST das notas deste emitente' : 'Bloquear o cálculo de ST em todas as notas deste emitente (fica salvo)'}">${emitSemST ? '🔓 Liberar emitente' : '🚫 Emitente sem ST'}</button>
                         <button class="btn-secondary" style="padding: 4px 10px; font-size: 12px; background: var(--sankhya-green); color: white; border: none;" onclick="imprimirNota(${nota.id})" title="Imprimir Nota (Ctrl+P)">🖨️ Imprimir</button>
                         <button class="accordion-btn" id="acc-btn-${nota.id}" onclick="toggleAccordion(${nota.id})" title="Ver Itens">${svgChevron}</button>
@@ -2130,6 +2184,12 @@ body { min-height: 100vh; }
                 </div>
                 <div class="itens-nota-container" id="acc-content-${nota.id}">
                     <h4 style="font-size: 13px; color: var(--text-sub); margin: 0 0 10px 0; font-weight: 500;">Itens da Nota</h4>
+                    ${nota.calcOriginal ? `<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--text-sub); margin:0 0 10px 0;">
+                        Alíquota de crédito de todos os itens:
+                        <input type="number" id="aliq-todos-${nota.id}" step="0.01" min="0" max="100" placeholder="%" style="width:72px; padding:2px 6px; background:transparent; font:inherit; color:inherit; border-radius:6px; border:1px solid var(--border-color, #555);">
+                        <button class="btn-secondary" style="padding:3px 10px; font-size:12px;" onclick="aplicarAliquotaTodos(${nota.id})">Aplicar</button>
+                        ${temAjusteAliq ? `<button class="btn-secondary" style="padding:3px 10px; font-size:12px;" onclick="restaurarAliquotaXml(${nota.id})">Restaurar alíquotas do XML</button><span style="color:var(--warning);">● alíquota ajustada manualmente</span>` : ''}
+                    </div>` : ''}
                     <div class="table-responsive">
                         <table>
                             <thead><tr><th>Item</th><th>Qtd</th><th>NCM</th><th>CEST</th><th>V.Produtos</th><th>BC ICMS NF</th><th>BC ICMS-ST</th><th>Crédito NF</th><th>V.ICMS-ST</th><th>% ICMS</th><th>V.IPI</th><th>% MVA Aplicada</th></tr></thead>
@@ -2139,6 +2199,7 @@ body { min-height: 100vh; }
                 </div>`;
             container.appendChild(card);
         });
+        abertas.forEach(id => { const c = document.getElementById(id), b = document.getElementById(id.replace('acc-content-', 'acc-btn-')); if (c) c.classList.add('open'); if (b) b.classList.add('open'); });
         aplicarLinhaAtiva();
     }
 
@@ -2177,6 +2238,10 @@ body { min-height: 100vh; }
             else if (diff > 0.01) creditoBanner = `<div style="margin-top: 10px; border: 1px solid #000; padding: 8px; background-color: #f2f2f2; font-weight: bold; font-size: 11px; text-align: center;"><span style="color: #d93025;">ATENÇÃO:</span> IMPOSTO RECOLHIDO A MENOR (A RECOLHER): R$ ${diff.toLocaleString('pt-BR',{minimumFractionDigits:2})}</div>`;
         }
 
+        if (nota.itens.some(it => it.aliqManual)) {
+            const pcts = Array.from(new Set(nota.itens.filter(it => it.aliqManual).map(it => String(it.aliqIcms).replace('.', ',') + '%'))).join(' / ');
+            creditoBanner += `<div style="margin-top: 8px; font-size: 10px; text-align: center;">Alíquota de crédito ajustada manualmente: ${pcts}</div>`;
+        }
         const empresaNome = nota.destNome || 'NOME DA EMPRESA NÃO LIDO NO XML';
         const empresaCnpj = nota.destCnpj || 'CNPJ NÃO LIDO NO XML';
         const fornecedorNome = nota.xNome || 'NOME DO FORNECEDOR';
@@ -6183,10 +6248,10 @@ function calcVencISO(data){ return ''; }
   window.exportarNotasXmlExcel = function () {
     if (!notasFiscais.length) { alert('Importe ao menos um XML antes de exportar.'); return; }
     const notas = notasFiscais.map(n => [n.nNF, n.xNome, n.cnpj, n.chNFe, n.dataEmissaoFormatada, n.vBC_tot, n.vICMS_tot, n.vIPI_tot, n.vSTNota, n.bcStTotalCalculado, n.vStTotalCalculado, estaBloqueada(n) ? 0 : Math.round((n.vStTotalCalculado - n.vSTNota) * 100) / 100, estaBloqueada(n) ? 'BLOQUEADA: ' + n.motivosBloqueio.join(' | ') : 'Calculada']);
-    const itens = []; notasFiscais.forEach(n => n.itens.forEach(it => itens.push([n.nNF, it.item, it.xProd, it.ncm, it.cest, it.qCom, it.vUnCom, it.vProd, it.vBC_icms, it.aliqIcms / 100, it.creditoICMS, it.vIpi, it.mva / 100, it.baseST, it.stFinal])));
+    const itens = []; notasFiscais.forEach(n => n.itens.forEach(it => itens.push([n.nNF, it.item, it.xProd, it.ncm, it.cest, it.qCom, it.vUnCom, it.vProd, it.vBC_icms, it.aliqIcms / 100, it.creditoICMS, it.vIpi, it.mva / 100, it.baseST, it.stFinal, it.aliqManual ? 'Sim (XML: ' + it.aliqXml + '%)' : ''])));
     exportarExcel(`ICMS_ST_Notas_${isoHoje()}.xlsx`, [
       { nome: 'Notas', moeda: [5, 6, 7, 8, 9, 10, 11], cabecalho: ['Nota', 'Fornecedor', 'CNPJ', 'Chave', 'Emissão', 'BC ICMS NF-e', 'ICMS NF-e', 'IPI NF-e', 'ST destacado NF-e', 'BC ST calculada', 'ST calculado', 'Diferença (calc. − destacado)', 'Situação do ST'], linhas: notas },
-      { nome: 'Itens', moeda: [6, 7, 8, 10, 11, 13, 14], cabecalho: ['Nota', 'Item', 'Produto', 'NCM', 'CEST', 'Qtd', 'V. unitário', 'V. produtos', 'BC ICMS NF', '% ICMS', 'Crédito NF', 'V. IPI', '% MVA aplicada', 'BC ICMS-ST', 'V. ICMS-ST'], linhas: itens }]);
+      { nome: 'Itens', moeda: [6, 7, 8, 10, 11, 13, 14], cabecalho: ['Nota', 'Item', 'Produto', 'NCM', 'CEST', 'Qtd', 'V. unitário', 'V. produtos', 'BC ICMS NF', '% ICMS', 'Crédito NF', 'V. IPI', '% MVA aplicada', 'BC ICMS-ST', 'V. ICMS-ST', 'Alíquota ajustada'], linhas: itens }]);
   };
   window.exportarDifalMensalExcel = function () {
     if (!dadosDifalMensal.length) { alert('Não há notas na apuração para exportar.'); return; }
