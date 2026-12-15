@@ -1717,6 +1717,75 @@ body { min-height: 100vh; }
         </div>
     </main>
 
+    <!-- SPED Fiscal › Registro E115 -->
+    <main class="module" id="module-sped-e115">
+        <style>
+            .e115-ic { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; flex: none; background: transparent; border: 1px solid var(--border); color: var(--text-sub); border-radius: 7px; cursor: pointer; }
+            .e115-ic:hover { border-color: var(--accent); color: var(--accent); }
+            .e115-ic.ok { border-color: var(--sankhya-green); color: var(--sankhya-green); }
+            .e115-ic[disabled] { opacity: .3; pointer-events: none; }
+            .e115-refs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; margin-top: 14px; }
+            .e115-ref { background: var(--input-bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+            .e115-ref-t { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-sub); margin-bottom: 6px; }
+            .e115-ref-l { display: flex; align-items: center; gap: 8px; margin-top: 4px; min-width: 0; }
+            .e115-ref-l input { flex: 1; min-width: 0; width: auto; background: transparent; border: 0; border-bottom: 1px dashed transparent; border-radius: 0; padding: 3px 0; font: inherit; font-size: 13px; color: var(--text-main); text-overflow: ellipsis; }
+            .e115-ref-l input:hover, .e115-ref-l input:focus { border-bottom-color: var(--border); outline: none; }
+            .e115-ref-l input.cod { font-weight: 600; letter-spacing: .02em; }
+            .e115-info { margin-top: 10px; font-size: 12px; color: var(--text-sub); }
+            .e115-info strong { color: var(--text-main); font-weight: 500; }
+            .e115-aviso { margin-top: 8px; font-size: 12px; color: var(--warning); }
+            .e115-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+            .e115-topo h2 { margin: 0; }
+            .e115-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+            .e115-seg label { padding: 5px 12px; font-size: 12px; color: var(--text-sub); cursor: pointer; }
+            .e115-seg input { display: none; }
+            .e115-seg label:has(input:checked) { background: var(--accent-bg); color: var(--accent); }
+            .e115-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 10px; }
+            .e115-bloco { background: var(--input-bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+            .e115-bloco.total { background: transparent; border-style: dashed; }
+            .e115-bt { font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 6px; }
+            .e115-lin { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+            .e115-lin .rot { font-size: 11px; color: var(--text-sub); width: 50px; flex: none; }
+            .e115-lin .v { flex: 1; text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; color: var(--text-main); }
+            .e115-lin .v.zero { color: var(--text-sub); opacity: .5; }
+            .e115-comp { font-size: 10.5px; color: var(--text-sub); text-align: right; margin: -1px 34px 2px 0; }
+            .e115-rodape { display: flex; gap: 8px; margin-top: 14px; }
+            .e115-rodape .btn-secondary, .e115-rodape .btn-main { width: auto; padding: 7px 14px; font-size: 12.5px; }
+            .e115-mini { background: none; border: 0; color: var(--text-sub); font-size: 11px; cursor: pointer; padding: 0; margin-top: 8px; text-decoration: underline; font-family: inherit; }
+            #e115-drop { padding: 10px 16px; }
+            #e115-drop svg { width: 22px; height: 22px; }
+        </style>
+        <div class="card">
+            <h2 class="mod-titulo">Registro E115</h2>
+            <p class="mod-desc" style="margin-bottom:12px">Arraste o <strong>Movimento de Livros Fiscais</strong>. CST 20 e 70 somam <em>Outras ICMS</em> (col. W); CST 40 soma <em>Isentas de ICMS</em> (col. V).</p>
+            <div id="e115-drop" class="drop-zone">
+                <svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                <div class="drop-zone-text"><h3>Arraste a planilha aqui</h3><p>ou clique para escolher (.xls / .xlsx)</p></div>
+            </div>
+            <input type="file" id="e115-file" accept=".xls,.xlsx" hidden>
+            <div class="e115-info" id="e115-info" style="display:none"></div>
+            <div class="e115-aviso" id="e115-aviso" style="display:none"></div>
+            <div class="e115-refs" id="e115-textos"></div>
+            <button class="e115-mini" onclick="SpedE115.restaurarTextos()">restaurar textos padrão</button>
+        </div>
+
+        <div class="card" id="e115-resultado" style="display:none">
+            <div class="e115-topo">
+                <h2 class="mod-titulo">Valores por empresa</h2>
+                <div class="e115-seg">
+                    <label><input type="radio" name="e115-mov" value="todos" checked onchange="SpedE115.filtrar(this.value)">Entradas e saídas</label>
+                    <label><input type="radio" name="e115-mov" value="saida" onchange="SpedE115.filtrar(this.value)">Saídas</label>
+                    <label><input type="radio" name="e115-mov" value="entrada" onchange="SpedE115.filtrar(this.value)">Entradas</label>
+                </div>
+            </div>
+            <div class="e115-grade" id="e115-corpo"></div>
+            <div class="e115-rodape">
+                <button class="btn-secondary" onclick="SpedE115.exportar()">📥 Exportar Excel</button>
+                <button class="btn-secondary" onclick="SpedE115.limpar()">Limpar</button>
+            </div>
+        </div>
+    </main>
+
     <!-- Ferramentas › Calculadora de vencimentos -->
     <main class="module" id="module-vencimentos">
         <div class="card">
@@ -5810,6 +5879,7 @@ function calcVencISO(data){ return ''; }
     docs: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
     controle: 'M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z',
     ferr: 'M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z',
+    sped: 'M19 3h-4.18C14.4 1.84 13.3 1 12 1s-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm-2 14l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z',
     backup: 'M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z'
   };
   const svg = (p) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>`;
@@ -5834,6 +5904,8 @@ function calcVencISO(data){ return ''; }
       { id: 'reg-st', nome: 'Guias de ST', mod: 'module-registrador', on: () => switchSubRegistrador('st'), chaves: 'registrador guias st historico entregas' },
       { id: 'reg-geral', nome: 'Entregas Gerais (DIFAL)', mod: 'module-registrador', on: () => switchSubRegistrador('geral'), chaves: 'registrador entregas difal protocolo historico' },
       { id: 'historico', nome: 'Histórico de Lotes GNRE', mod: 'module-historico', chaves: 'historico lote gnre xml baixado' } ] },
+    { id: 'g-sped', nome: 'SPED Fiscal', icone: IC.sped, desc: 'Apoio ao preenchimento do SPED Fiscal a partir dos livros fiscais do Sankhya.', subs: [
+      { id: 'sped-e115', nome: 'Registro E115', mod: 'module-sped-e115', chaves: 'sped fiscal e115 informacoes adicionais apuracao icms reducao base isencao isenta mt001213 mt001125 livros fiscais movimento' } ] },
     { id: 'g-ferr', nome: 'Ferramentas', icone: IC.ferr, desc: 'Utilitários do dia a dia.', subs: [
       { id: 'renomear', nome: 'Renomear DANFEs', mod: 'module-ferr-pdf', on: () => window.LeitorDifal && LeitorDifal.modo('notas'), chaves: 'renomear danfe nota pdf nome' },
       { id: 'dividir', nome: 'Dividir guias GNRE', mod: 'module-ferr-pdf', on: () => window.LeitorDifal && LeitorDifal.modo('guias'), chaves: 'dividir separar guias gnre pdf lote' },
@@ -6307,6 +6379,150 @@ function calcVencISO(data){ return ''; }
     $('cmdk-overlay').addEventListener('click', (e) => { if (e.target.id === 'cmdk-overlay') fecharBusca(); });
     irPara(prefs.ultimo || 'xml', { semRolagem: true });
   }
+
+  // ---------------------------------------------------------------- SPED Fiscal › Registro E115
+  const SpedE115 = (() => {
+    const LS = 'sped115Textos';
+    // Regras do E115. Para acrescentar outra, basta incluir um item aqui (csts = códigos de tributação, campo = coluna somada).
+    const REGRAS = [
+      { id: 'red',  titulo: 'Redução de base (CST 20 + 70)', csts: ['20', '70'], campo: 'outras',  fonte: 'Outras ICMS — col. W',   codigo: 'MT001213', descr: 'REDUÇÃO DA BASE DE CÁLCULO DO ICMS' },
+      { id: 'isen', titulo: 'Isenção (CST 40)',              csts: ['40'],       campo: 'isentas', fonte: 'Isentas de ICMS — col. V', codigo: 'MT001125', descr: 'ISENÇÃO ICMS - EQUIPAMENTOS GERAÇÃO ENERGIA EÓLICA - ART. 125, ANEXO IV, RICMS/MT.' }
+    ];
+    let dados = null, filtroMov = 'todos', textos = {};
+    const norm = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const fmt = (n) => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const plano = (n) => n.toFixed(2).replace('.', ',');
+    const num = (v) => {
+      if (typeof v === 'number') return isFinite(v) ? v : 0;
+      if (v == null) return 0;
+      let t = String(v).replace(/[R$\s]/g, ''); if (!t) return 0;
+      if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+      const n = parseFloat(t); return isFinite(n) ? n : 0;
+    };
+    const tx = (r) => Object.assign({ codigo: r.codigo, descr: r.descr }, textos[r.id] || {});
+
+    function carregarTextos() { textos = lerLS(LS, {}) || {}; }
+    const ICO_COPIA = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>';
+    const ICO_OK = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
+    function desenharTextos() {
+      $('e115-textos').innerHTML = REGRAS.map(r => { const t = tx(r); return `
+        <div class="e115-ref"><div class="e115-ref-t">${esc(r.titulo)}</div>
+          <div class="e115-ref-l"><input class="cod" type="text" value="${esc(t.codigo)}" data-r="${r.id}" data-c="codigo" oninput="SpedE115.editar(this)" title="Código (clique para editar)">
+            <button class="e115-ic" title="Copiar código" aria-label="Copiar código" onclick="SpedE115.copiarCampo(this,'${r.id}','codigo')">${ICO_COPIA}</button></div>
+          <div class="e115-ref-l"><input type="text" value="${esc(t.descr)}" data-r="${r.id}" data-c="descr" oninput="SpedE115.editar(this)" title="${esc(t.descr)}">
+            <button class="e115-ic" title="Copiar descrição" aria-label="Copiar descrição" onclick="SpedE115.copiarCampo(this,'${r.id}','descr')">${ICO_COPIA}</button></div>
+        </div>`; }).join('');
+    }
+    function editar(el) { const r = el.dataset.r, c = el.dataset.c; textos[r] = Object.assign(textos[r] || {}, { [c]: el.value }); gravarLS(LS, textos); }
+    function restaurarTextos() { textos = {}; gravarLS(LS, textos); desenharTextos(); toast('Textos do E115 restaurados para o padrão.'); }
+
+    function copiarTexto(texto, btn) {
+      const ok = () => { if (!btn) return; btn.innerHTML = ICO_OK; btn.classList.add('ok'); clearTimeout(btn._t); btn._t = setTimeout(() => { btn.innerHTML = ICO_COPIA; btn.classList.remove('ok'); }, 1200); };
+      const velho = () => { const t = document.createElement('textarea'); t.value = texto; t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); ok(); } catch (e) { alert('Não foi possível copiar automaticamente.'); } t.remove(); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto).then(ok, velho); else velho();
+    }
+    function copiarCampo(btn, rid, campo) { const r = REGRAS.find(x => x.id === rid); copiarTexto(tx(r)[campo], btn); }
+
+    // ---- leitura da planilha
+    function carregar(file) {
+      if (!file) return;
+      if (typeof XLSX === 'undefined') { alert('A biblioteca de Excel não carregou (verifique a internet).'); return; }
+      const fr = new FileReader();
+      fr.onload = (e) => {
+        try { processar(file.name, XLSX.read(new Uint8Array(e.target.result), { type: 'array' })); }
+        catch (err) { console.error(err); mostrarAviso('Não consegui ler esse arquivo. Confira se é a planilha de Movimento de Livros Fiscais (.xls/.xlsx).'); }
+      };
+      fr.readAsArrayBuffer(file);
+    }
+    function mostrarAviso(t) { const a = $('e115-aviso'); a.textContent = t || ''; a.style.display = t ? 'block' : 'none'; }
+    function processar(nome, wb) {
+      mostrarAviso('');
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
+      let hi = -1, col = null;
+      for (let i = 0; i < Math.min(rows.length, 30) && hi < 0; i++) {
+        const h = (rows[i] || []).map(norm);
+        if (h.includes('empresa') && h.some(x => x.startsWith('cod. de tributacao'))) {
+          hi = i; col = { emp: h.indexOf('empresa'), cst: h.findIndex(x => x.startsWith('cod. de tributacao')), isen: h.indexOf('isentas de icms'), out: h.indexOf('outras icms'), es: h.indexOf('entrada/saida'), dt: h.indexOf('dt. do movimento') };
+        }
+      }
+      let porLetra = false;
+      if (hi < 0 || col.isen < 0 || col.out < 0) { hi = 0; col = { emp: 3, cst: 10, isen: 21, out: 22, es: -1, dt: -1 }; porLetra = true; }
+      const linhas = [], empresas = new Set(); let lidas = 0, dmin = null, dmax = null;
+      for (let i = hi + 1; i < rows.length; i++) {
+        const r = rows[i]; if (!r) continue;
+        let emp = r[col.emp]; if (emp == null || emp === '') continue;
+        emp = typeof emp === 'number' ? String(Math.round(emp)) : String(emp).trim();
+        lidas++; empresas.add(emp);
+        if (col.dt >= 0) { let d = r[col.dt]; if (d instanceof Date) d = d.getTime(); else if (typeof d === 'number') d = Math.round((d - 25569) * 86400000); else d = null; if (d) { if (dmin == null || d < dmin) dmin = d; if (dmax == null || d > dmax) dmax = d; } }
+        const m = /^\s*(\d{2})/.exec(String(r[col.cst] == null ? '' : r[col.cst]));
+        if (!m || !REGRAS.some(x => x.csts.includes(m[1]))) continue;
+        const es = col.es >= 0 ? norm(r[col.es]) : '';
+        linhas.push({ emp, cst: m[1], mov: es.startsWith('entrada') ? 'entrada' : es.startsWith('saida') ? 'saida' : '', isentas: num(r[col.isen]), outras: num(r[col.out]) });
+      }
+      if (!lidas) { mostrarAviso('Não encontrei nenhuma linha com empresa nessa planilha. Confira o arquivo.'); return; }
+      dados = { nome, lidas, linhas, empresas: Array.from(empresas).sort((a, b) => (+a - +b) || a.localeCompare(b)), dmin, dmax, porLetra };
+      const data = (t) => new Date(t).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
+      const info = $('e115-info');
+      info.innerHTML = `<strong>${esc(nome)}</strong> — ${lidas.toLocaleString('pt-BR')} linhas lidas, ${dados.empresas.length} empresa(s)` + (dmin != null ? ` — movimento de ${data(dmin)} a ${data(dmax)}` : '') + (porLetra ? '<br>Não achei os cabeçalhos pelo nome; usei as colunas D, K, V e W.' : '');
+      info.style.display = 'block';
+      $('e115-resultado').style.display = 'block';
+      desenhar();
+    }
+
+    // ---- cálculo e tela
+    function somar() {
+      const por = {}; dados.empresas.forEach(e => { por[e] = {}; REGRAS.forEach(r => { por[e][r.id] = { total: 0, porCst: {} }; r.csts.forEach(c => por[e][r.id].porCst[c] = 0); }); });
+      dados.linhas.forEach(l => {
+        if (filtroMov !== 'todos' && l.mov !== filtroMov) return;
+        const r = REGRAS.find(x => x.csts.includes(l.cst)); if (!r) return;
+        const cent = Math.round(l[r.campo] * 100), a = por[l.emp][r.id];
+        a.total += cent; a.porCst[l.cst] += cent;
+      });
+      return por;
+    }
+    function linha(emp, r, a, rot) {
+      const comp = (r.csts.length > 1 && r.csts.filter(c => a.porCst[c]).length > 1) ? `<div class="e115-comp">${r.csts.map(c => `CST ${c}: ${fmt(a.porCst[c] / 100)}`).join(' · ')}</div>` : '';
+      return `<div class="e115-lin"><span class="rot">${rot}</span><span class="v ${a.total ? '' : 'zero'}">${a.total ? fmt(a.total / 100) : '—'}</span>` +
+        (emp === null ? '' : `<button class="e115-ic" title="Copiar valor" aria-label="Copiar valor" ${a.total ? '' : 'disabled'} onclick="SpedE115.copiarValor(this,'${esc(emp)}','${r.id}')">${ICO_COPIA}</button>`) + `</div>${comp}`;
+    }
+    function desenhar() {
+      if (!dados) return;
+      const por = somar(), tot = {};
+      REGRAS.forEach(r => { tot[r.id] = { total: 0, porCst: {} }; r.csts.forEach(c => tot[r.id].porCst[c] = 0); });
+      let h = '';
+      dados.empresas.forEach(e => {
+        REGRAS.forEach(r => { tot[r.id].total += por[e][r.id].total; r.csts.forEach(c => tot[r.id].porCst[c] += por[e][r.id].porCst[c]); });
+        h += `<div class="e115-bloco"><div class="e115-bt">Empresa ${esc(e)}</div>${linha(e, REGRAS[0], por[e].red, 'Redução')}${linha(e, REGRAS[1], por[e].isen, 'Isenção')}</div>`;
+      });
+      h += `<div class="e115-bloco total"><div class="e115-bt">Total</div>${linha(null, REGRAS[0], tot.red, 'Redução')}${linha(null, REGRAS[1], tot.isen, 'Isenção')}</div>`;
+      $('e115-corpo').innerHTML = h;
+    }
+    function copiarValor(btn, emp, rid) { const a = somar()[emp][rid]; copiarTexto(plano(a.total / 100), btn); }
+    function filtrar(v) { filtroMov = v; desenhar(); }
+
+    function exportar() {
+      if (!dados) return;
+      const por = somar(), linhas = [];
+      dados.empresas.forEach(e => REGRAS.forEach(r => { const a = por[e][r.id]; if (!a.total) return; const t = tx(r);
+        linhas.push([Number(e) || e, t.codigo, t.descr, a.total / 100, r.csts.map(c => `CST ${c}: ${fmt(a.porCst[c] / 100)}`).join(' | ')]); }));
+      if (!linhas.length) { alert('Não há valores para exportar com o filtro atual.'); return; }
+      exportarExcel(`E115_por_empresa_${new Date().toISOString().slice(0, 10)}.xlsx`, [{ nome: 'E115 por empresa', cabecalho: ['Empresa', 'Código', 'Descrição', 'Valor (R$)', 'Composição'], linhas, moeda: [3] }]);
+    }
+    function limpar() { dados = null; filtroMov = 'todos'; document.querySelectorAll('input[name="e115-mov"]').forEach(r => r.checked = r.value === 'todos'); $('e115-resultado').style.display = 'none'; $('e115-info').style.display = 'none'; mostrarAviso(''); $('e115-file').value = ''; }
+
+    function iniciar() {
+      carregarTextos(); desenharTextos();
+      const dz = $('e115-drop'), fi = $('e115-file');
+      dz.addEventListener('click', () => fi.click());
+      fi.addEventListener('change', () => { carregar(fi.files[0]); fi.value = ''; });
+      ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('dragover'); }));
+      ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('dragover'); }));
+      dz.addEventListener('drop', (e) => { carregar(e.dataTransfer.files[0]); });
+    }
+    iniciar();
+    return { editar, restaurarTextos, copiarCampo, copiarValor, filtrar, exportar, limpar };
+  })();
+  window.SpedE115 = SpedE115;
 
   window.AppShell = { irPara, toggleSidebar, abrirBusca, fecharBusca, restaurarConfigUF, NAV, toast };
   window.Historico = Historico; window.Conciliacao = Conciliacao; window.ChaveNFe = ChaveNFe;
