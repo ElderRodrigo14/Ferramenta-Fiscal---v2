@@ -2050,6 +2050,10 @@ body { min-height: 100vh; }
         if (itens.length && itens.every(it => ehDC(it.ncm))) {
             motivos.push('Todos os NCMs da nota são Débito/Crédito (sem ST) na base de MT');
         }
+        const natOp = txt(xmlDoc.getElementsByTagName('ide')[0], 'natOp').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ');
+        if (/remessa.*por conta e ordem de terceiros/.test(natOp)) {
+            motivos.push('Remessa de mercadoria por conta e ordem de terceiros — não incidência do ICMS');
+        }
         if (cnpjEmit && lerEmitentesSemST().includes(cnpjEmit)) motivos.push(MOTIVO_EMITENTE);
         return motivos;
     }
@@ -2210,7 +2214,7 @@ body { min-height: 100vh; }
             const emitSemST = lerEmitentesSemST().includes(nota.cnpj);
             let travaHtml = '';
             if (bloqueada) {
-                const curto = m => m.startsWith('Operação interna') ? 'Operação interna — sem ST' : m.startsWith('Todos os NCMs') ? 'NCMs sem ST (D/C)' : 'Emitente sem ST';
+                const curto = m => m.startsWith('Operação interna') ? 'Operação interna — sem ST' : m.startsWith('Todos os NCMs') ? 'NCMs sem ST (D/C)' : m.startsWith('Remessa') ? 'Remessa por conta e ordem — sem ST' : 'Emitente sem ST';
                 travaHtml = `<div style="margin:8px 0 2px; font-size:12px; color:var(--text-sub);">
                     <span title="${nota.motivosBloqueio.join(' | ')}" style="padding:2px 9px; border:1px solid var(--warning); border-radius:999px; color:var(--warning);">🔒 ${nota.motivosBloqueio.map(curto).join(' · ')}</span>
                     <a href="#" style="margin-left:8px; color:var(--text-sub);" onclick="calcularMesmoAssim(${nota.id}); return false;">calcular mesmo assim</a></div>`;
